@@ -366,6 +366,15 @@ function setupBuildPanel() {
   }
 }
 
+// "Voir l'intérieur" is only offered when the build has rooms or floors to show.
+function resetCutButton() {
+  const btn = $("#build-cut");
+  btn.textContent = "🏠 Voir l'intérieur";
+  btn.disabled = !View3D.canCut;
+  btn.title = btn.disabled ? "Ce build n'a pas de pièce fermée à montrer"
+    : "Enlève le toit et les étages du dessus pour voir les pièces et le mobilier";
+}
+
 function buildBody(s, comment) {
   const i = state.data.input;
   return {
@@ -396,9 +405,9 @@ function setupEffort() {
 async function showBuild() {
   const s = currentCard();
   renderBuildPanel(s);
-  $("#build-cut").textContent = "🏠 Voir l'intérieur";
+  resetCutButton();
   if (!s?.model) { View3D.setBuild(null); return; }
-  if (s.render) { View3D.setBuild(s.render, s.model.rot); return; }
+  if (s.render) { View3D.setBuild(s.render, s.model.rot); resetCutButton(); return; }
   View3D.setBuild(null);
   const seq = ++buildSeq;
   try {
@@ -415,8 +424,8 @@ async function showBuild() {
 }
 
 function applyBuild(s) {
-  $("#build-cut").textContent = "🏠 Voir l'intérieur";
   View3D.setBuild(s.render, s.model.rot);
+  resetCutButton();
   const box = $("#mats-box");
   if (box) box.replaceWith(renderMaterials(s));
   renderBuildPanel(s);

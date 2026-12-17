@@ -2146,9 +2146,19 @@ def _cuts(parts: list[dict]) -> list[int]:
     cuts = set()
     for p in parts:
         p = normalize(p)
-        if not p or p["kind"] != "room" or "open" in _tokens(p):
+        if not p:
             continue
         st = _tokens(p)
+        if p["kind"] == "tower":  # floors every 5 blocks, like _tower
+            y0, h = p["y"], max(3, p["h"] or 10)
+            floors = [y0] if "hollow" in st else [y0, *range(y0 + 5, y0 + h - 1, 5)]
+            cuts.update(fy + 3 for fy in floors)
+            continue
+        if p["kind"] == "mushroom" and max(3, p["r"] or 5) >= 6:  # wide stems are hollow houses
+            cuts.add(p["y"] + 3)
+            continue
+        if p["kind"] != "room" or "open" in st:
+            continue
         y0, h = p["y"], max(2, p["h"])
         for fy in [y0] + ([] if "hall" in st else list(range(y0 + 4, y0 + h - 1, 4))):
             cuts.add(fy + 3)

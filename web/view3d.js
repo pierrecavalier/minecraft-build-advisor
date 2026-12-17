@@ -796,9 +796,15 @@ const View3D = (() => {
   // at a time, to see the rooms and their furniture.
   let cut = Infinity;
 
+  // Heights at which the build can be cut open (none: nothing inside to show).
+  function cutLevels() {
+    return build ? (build.render.cuts || []).filter((c) => c < build.render.bounds.y1) : [];
+  }
+
   function cutAway() {
     if (!build) return null;
-    const cuts = (build.render.cuts || [3]).filter((c) => c < build.render.bounds.y1);
+    const cuts = cutLevels();
+    if (!cuts.length) return null;
     const i = cut === Infinity ? 0 : cuts.indexOf(cut) + 1;
     cut = i < cuts.length ? cuts[i] : Infinity;
     buildVoxels(build.render);
@@ -1243,5 +1249,6 @@ const View3D = (() => {
   }
 
   return { init, setData, setSuggestion, resetCamera, toggleFullscreen, setBuild, focusBuild, useTextures, cutAway,
+    get canCut() { return cutLevels().length > 0; },
     get textured() { return T; } };
 })();
