@@ -178,6 +178,7 @@ class Vox:
         self.floating: set[tuple[int, int, int]] = set()
         self.floating_part = False
         self.log: list | None = None
+        self.decks: list[tuple[int, int, int, int, int]] = []  # (x0, z0, x1, z1, y) of every deck
 
     def put(self, x, y, z, key, form=FULL):
         pos = (x, y, z)
@@ -807,6 +808,7 @@ def _deck(vx: Vox, p):
     x1, z1 = x0 + w - 1, z0 + d - 1
     st = _tokens(p)
     vx.box(x0, y, z0, w, 1, d, p["role"], SLAB_TOP)  # thin planks
+    vx.decks.append((x0, z0, x1, z1, y))
     if "norail" not in st and w >= 3 and d >= 3:
         mid = x0 + w // 2
         for x, z in _ring(x0, z0, x1, z1):
@@ -1009,7 +1011,27 @@ def voxelize(parts: list[dict]) -> Vox:
         vx.floating_part = p["kind"] != "blocks" and "float" in _tokens(p)
         HANDLERS[p["kind"]](vx, p)
         vx.floating_part = False
+    _open_deck_joins(vx)
     return vx
+
+
+def _open_deck_joins(vx: Vox):
+    """Remove the railing where two decks (platform, walkway, quay…) meet at the same height."""
+    if len(vx.decks) < 2:
+        return
+    for i, (x0, z0, x1, z1, y) in enumerate(vx.decks):
+        others = [d for j, d in enumerate(vx.decks) if j != i and d[4] == y]
+        if not others:
+            continue
+        for x, z in _ring(x0, z0, x1, z1):
+            if vx.v.get((x, y + 1, z)) != "fence":
+                continue
+            for nx, nz in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+                if x0 <= nx <= x1 and z0 <= nz <= z1:
+                    continue
+                if any(a <= nx <= c and b <= nz <= e for a, b, c, e, _ in others):
+                    vx.put(x, y + 1, z, "air")
+                    break
 
 
 def part_bounds(p: dict) -> tuple[int, int, int, int]:
@@ -1264,8 +1286,9 @@ def g_elven_city():
                   P("deck", "plateforme", x=x - 5, y=10, z=z - 5, w=12, d=12, style="noposts"),
                   P("tower", "logis", x=x - 3, y=10, z=z + 3, r=2, h=4, style="dome"),
                   P("lights", "lanternes", x=x - 5, y=11, z=z - 5, w=12, d=12)]
-    parts += [P("deck", "passerelle", x=-7, y=10, z=-10, w=13, d=3, style="noposts"),
-              P("deck", "passerelle", x=-2, y=10, z=-4, w=3, d=13, style="noposts"),
+    # Walkways joining the three platforms (west-east, then south to the third one).
+    parts += [P("deck", "passerelle", x=-6, y=10, z=-10, w=13, d=3, style="noposts"),
+              P("deck", "passerelle", x=-2, y=10, z=-7, w=3, d=16, style="noposts"),
               P("field", "jardin", x=-6, z=-1, w=6, d=6, style="flowers"),
               P("pool", "bassin", x=4, z=0, w=6, d=5)]
     return parts
