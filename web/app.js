@@ -386,9 +386,9 @@ function setupEffort() {
   const saved = localStorage.getItem("effort");
   if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
   sel.addEventListener("change", () => localStorage.setItem("effort", sel.value));
-  if (!state.claude?.available) {
-    sel.disabled = true;
-    sel.closest("label").title = "Claude n'est pas configuré sur ce serveur : les demandes sont lues par mots-clés, sans réflexion.";
+  if (!state.claude?.available) {  // still selectable: it applies as soon as Claude is configured
+    sel.closest("label").title = "Claude n'est pas encore configuré sur ce serveur : ce réglage s'appliquera dès qu'il le sera "
+      + "(en attendant, les demandes sont lues par mots-clés).";
   }
 }
 
