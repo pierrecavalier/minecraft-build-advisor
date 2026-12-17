@@ -11,9 +11,10 @@ levelled under the footprint, and a block count for the shopping list.
 from __future__ import annotations
 
 import math
+import re
 import statistics
 
-from . import textures, world
+from . import palettes, textures, world
 from .biomes import is_water
 
 ROLES = ("base", "walls", "frame", "roof", "accent", "light", "deco")
@@ -62,6 +63,12 @@ FIXED: dict[str, tuple[str, str, str, float, str, int]] = {
     "log_cherry": ("", "Tronc de cerisier", "#3b2433", 1.0, "cube", 0),
 }
 MATERIAL_KEYS = ROLES + tuple(FIXED) + ("air",)
+# Any block of the game can also be used directly, by its id: "minecraft:polished_blackstone".
+RAW = re.compile(r"^minecraft:[a-z0-9_]{1,60}$")
+
+
+def is_material(key: str) -> bool:
+    return key in MATERIAL_KEYS or bool(RAW.match(key))
 
 KINDS = {
     "box": "pavé plein x,y,z (coin) w×h×d ; role « air » pour creuser une ouverture",
@@ -91,7 +98,14 @@ KINDS = {
     "well": "puits x,z de côté w (3 ou 5). style dry : sans eau",
     "flag": "mât et drapeau en x,z, hauteur h",
     "arch": "arche / portique x,z (coin), largeur w, hauteur h, face à +z. style torii",
+    "blocks": "blocs posés un par un, pour les détails et les formes libres (statue, ornement, vitrail, "
+              "sculpture, mobilier…). style = liste de positions séparées par des espaces, chacune « x,y,z » "
+              "relative au point x,y,z de la partie ; une coordonnée peut être une plage « a..b » "
+              "(ex. 0..4,0,0 = 5 blocs alignés). Forme facultative après « : » : n, s, e, w (escalier qui "
+              "monte vers ce côté), n^ … (escalier à l'envers), slab, top (dalle du haut). "
+              "Ex. « 0,0,0 1..3,0,0:n 2,1,0:slab ». Une partie par matériau",
 }
+MAX_PARTS = 150
 FIELDS = ("kind", "tag", "role", "x", "y", "z", "w", "h", "d", "r", "style")
 DEFAULT_ROLE = {"roof": "roof", "deck": "accent", "pool": "accent", "path": "dirt_path", "fence": "fence",
                 "lights": "light", "box": "walls", "stairs": "accent", "tower": "walls", "pyramid": "walls",
@@ -138,14 +152,16 @@ def normalize(p: dict) -> dict | None:
         return None
     out = {"kind": kind, "tag": str(p.get("tag") or kind)[:40]}
     role = str(p.get("role") or "").strip().lower()
-    out["role"] = role if role in MATERIAL_KEYS else DEFAULT_ROLE.get(kind, "walls")
+    if role and ":" not in role and RAW.match("minecraft:" + role) and role not in MATERIAL_KEYS:
+        role = "minecraft:" + role
+    out["role"] = role if is_material(role) else DEFAULT_ROLE.get(kind, "walls")
     for k in ("x", "y", "z", "w", "h", "d", "r"):
         try:
             v = int(round(float(p.get(k) or 0)))
         except (TypeError, ValueError):
             v = 0
         out[k] = max(-80, min(80, v)) if k in ("x", "y", "z") else max(0, min(81, v))
-    out["style"] = str(p.get("style") or "").strip().lower()[:60]
+    out["style"] = str(p.get("style") or "").strip().lower()[:BLOCKS_MAX_TEXT if kind == "blocks" else 60]
     return out
 
 
@@ -941,11 +957,47 @@ def _arch(vx: Vox, p):
         vx.deco(x0 + w - 2, y + h - 1, z, key, stair("e", top=True))
 
 
+BLOCKS_MAX_TEXT, BLOCKS_MAX = 4000, 3000
+FORM_WORDS = {"slab": SLAB, "top": SLAB_TOP, **{f: stair(f) for f in "nsew"},
+              **{f + "^": stair(f, top=True) for f in "nsew"}}
+
+
+def _span(t: str) -> range:
+    a, _, b = t.partition("..")
+    lo, hi = int(a), int(b) if b else int(a)
+    lo, hi = min(lo, hi), max(lo, hi)
+    return range(max(-80, lo), min(80, hi) + 1)
+
+
+def block_list(style: str):
+    """Positions of a "blocks" part: (dx, dy, dz, form), at most BLOCKS_MAX."""
+    n = 0
+    for item in style.split():
+        pos, _, form = item.partition(":")
+        try:
+            xs, ys, zs = (_span(t) for t in pos.split(","))
+        except ValueError:
+            continue
+        f = FORM_WORDS.get(form, FULL)
+        for y in ys:
+            for z in zs:
+                for x in xs:
+                    yield x, y, z, f
+                    n += 1
+                    if n >= BLOCKS_MAX:
+                        return
+
+
+def _blocks(vx: Vox, p):
+    for dx, dy, dz, f in block_list(p["style"]):
+        vx.put(p["x"] + dx, p["y"] + dy, p["z"] + dz, p["role"], f)
+
+
 def _box(vx: Vox, p):
     vx.box(p["x"], p["y"], p["z"], max(1, p["w"]), max(1, p["h"]), max(1, p["d"]), p["role"])
 
 
-HANDLERS = {"box": _box, "room": _room, "roof": _roof, "tower": _tower, "pyramid": _pyramid, "stairs": _stairs,
+HANDLERS = {"blocks": _blocks, "box": _box, "room": _room, "roof": _roof, "tower": _tower, "pyramid": _pyramid, "stairs": _stairs,
             "tree": _tree, "field": _field, "pool": _pool, "path": _path, "fence": _fence,
             "enclosure": _enclosure, "deck": _deck, "blades": _blades, "wheel": _wheel, "lights": _lights,
             "portal": _portal, "ship": _ship, "mushroom": _mushroom, "well": _well, "flag": _flag, "arch": _arch}
@@ -954,7 +1006,7 @@ HANDLERS = {"box": _box, "room": _room, "roof": _roof, "tower": _tower, "pyramid
 def voxelize(parts: list[dict]) -> Vox:
     vx = Vox()
     for p in parts:
-        vx.floating_part = "float" in _tokens(p)
+        vx.floating_part = p["kind"] != "blocks" and "float" in _tokens(p)
         HANDLERS[p["kind"]](vx, p)
         vx.floating_part = False
     return vx
@@ -963,6 +1015,10 @@ def voxelize(parts: list[dict]) -> Vox:
 def part_bounds(p: dict) -> tuple[int, int, int, int]:
     """Rough horizontal extent (x0, z0, x1, z1) of a part, for keyword edits."""
     k = p["kind"]
+    if k == "blocks":
+        pts = list(block_list(p["style"])) or [(0, 0, 0, 0)]
+        return (p["x"] + min(q[0] for q in pts), p["z"] + min(q[2] for q in pts),
+                p["x"] + max(q[0] for q in pts), p["z"] + max(q[2] for q in pts))
     if k in ("tower", "mushroom"):
         r = (p["r"] or 3) + 1
         return p["x"] - r, p["z"] - r, p["x"] + r, p["z"] + r
@@ -989,6 +1045,8 @@ def part_bounds(p: dict) -> tuple[int, int, int, int]:
 
 def part_top(p: dict) -> int:
     k = p["kind"]
+    if k == "blocks":
+        return p["y"] + max((q[1] for q in block_list(p["style"])), default=0)
     if k == "room":
         return p["y"] + max(2, p["h"])
     if k == "tower":
@@ -1628,6 +1686,238 @@ def g_shepherd_hut():
             P("tree", "chêne", x=7, z=-6, h=5, r=2), lamp(-5, -2)]
 
 
+def _pts(points) -> str:
+    """Style of a "blocks" part from a set of (x, y, z): runs along x written as ranges."""
+    by = {}
+    for x, y, z in set(points):
+        by.setdefault((y, z), []).append(x)
+    out = []
+    for (y, z), xs in sorted(by.items()):
+        xs.sort()
+        start = prev = xs[0]
+        for x in xs[1:] + [None]:
+            if x is not None and x == prev + 1:
+                prev = x
+                continue
+            out.append(f"{start}..{prev},{y},{z}" if prev > start else f"{start},{y},{z}")
+            if x is not None:
+                start = prev = x
+    return " ".join(out)
+
+
+def B(tag, role, points, x=0, y=0, z=0):
+    return P("blocks", tag, role=role, x=x, y=y, z=z, style=_pts(points))
+
+
+def g_tavern():
+    # Ground floor in stone, upper floor in timber overhanging it by one block, on corbels.
+    corbels = [(x, 3, -5) for x in range(-5, 6)] + [(x, 3, 5) for x in range(-5, 6)]
+    return [P("room", "salle commune", role="base", x=-5, z=-4, w=11, d=9, h=4),
+            P("room", "chambres", x=-6, y=4, z=-5, w=13, d=11, h=4, style="nodoor"),
+            P("roof", "toit", x=-6, y=9, z=-5, w=13, d=11, style="steep"),
+            P("blocks", "corbeaux", role="roof", style=" ".join(f"{x},3,-5:n^ {x},3,5:s^" for x in range(-5, 6))),
+            P("box", "cheminée", role="base", x=-7, y=0, z=0, w=1, h=14, d=1),
+            P("room", "écurie", role="frame", x=7, z=-3, w=5, d=7, h=3, style="open"),
+            P("roof", "toit (écurie)", x=7, y=4, z=-3, w=5, d=7, style="hip"),
+            B("enseigne", "fence", [(3, 3, 6), (3, 2, 6)]),
+            B("tonneaux", "barrel", [(-4, 1, 6), (-3, 1, 6), (-4, 2, 6)]),
+            P("path", "chemin", x=-1, z=5, w=3, d=6), lamp(-3, 9), lamp(3, 9)]
+
+
+def g_library():
+    shelves = [(x, y, z) for z in range(-7, 7, 3) for y in (1, 2, 3)
+               for x in [*range(-5, -1), *range(2, 6)]]
+    tables = [(0, 1, z) for z in range(-6, 6, 3)]
+    chairs = " ".join(f"-1,1,{z}:w 1,1,{z}:e" for _, _, z in tables)
+    return [P("room", "grande salle", role="base", x=-7, z=-10, w=15, d=21, h=9, style="hall+empty+many"),
+            P("roof", "voûte", x=-7, y=10, z=-10, w=15, d=21, style="steep"),
+            P("tower", "coupole de lecture", x=0, z=-15, r=4, h=10, style="dome"),
+            B("rayonnages", "bookshelf", shelves), B("tables de lecture", "table", tables),
+            P("blocks", "chaises", role="chair", style=chairs),
+            B("entraits", "frame", [(x, 9, z) for x in range(-6, 7) for z in (-6, 0, 6)]),
+            B("lustres", "lantern", [(0, 8, z) for z in (-6, 0, 6)]),
+            P("stairs", "perron", x=-1, y=0, z=13, w=3, h=1),
+            P("field", "jardin de lecture", x=-12, z=-6, w=4, d=13, style="flowers"),
+            lamp(-3, 13), lamp(3, 13)]
+
+
+def g_clock_tower():
+    faces = []
+    for k in range(-1, 2):
+        for j in range(15, 18):
+            faces += [(k, j, 4), (k, j, -4), (4, j, k), (-4, j, k)]
+    hands = [(0, 16, 4), (0, 17, 4), (1, 16, 4), (0, 16, -4), (0, 17, -4), (-1, 16, -4),
+             (4, 16, 0), (4, 17, 0), (4, 16, -1), (-4, 16, 0), (-4, 17, 0), (-4, 16, 1)]
+    pins = [(x, y, z) for x in (-4, 4) for z in (-4, 4) for y in (20, 21)]
+    return [P("room", "tour", role="base", x=-3, z=-3, w=7, d=7, h=19),
+            P("roof", "flèche de cuivre", role="minecraft:oxidized_cut_copper", x=-4, y=20, z=-4, w=9, d=9, style="steep"),
+            B("cadrans", "minecraft:white_concrete", faces), B("aiguilles", "minecraft:black_concrete", hands),
+            B("pinacles", "minecraft:oxidized_copper", pins),
+            B("galerie", "minecraft:oxidized_cut_copper", [(x, 19, z) for x in range(-4, 5) for z in (-4, 4)]
+              + [(x, 19, z) for x in (-4, 4) for z in range(-3, 4)]),
+            P("pool", "bassin", x=-3, z=7, w=7, d=5),
+            P("path", "place", x=-6, z=4, w=13, d=2), lamp(-5, 6), lamp(5, 6)]
+
+
+def g_market_street():
+    parts = [P("path", "rue", x=-2, z=-22, w=5, d=45)]
+    colors = ["red", "yellow", "lime", "light_blue", "orange", "magenta"]
+    for i, z in enumerate((-20, -12, -4, 4, 12)):
+        for side in (-1, 1):
+            c = colors[(i * 2 + (side > 0)) % len(colors)]
+            x0 = -11 if side < 0 else 4
+            parts += house(f"boutique {i + 1}{'a' if side < 0 else 'b'}", 7, 7, 4, x=x0, z=z,
+                           style="dright" if side < 0 else "dleft", roof="gable")
+            ax = -4 if side < 0 else 3
+            parts.append(B("auvent", f"minecraft:{c}_wool", [(ax, 4, zz) for zz in range(z, z + 7)]))
+            parts.append(B("étal", "fence", [(ax, y, zz) for zz in (z, z + 6) for y in (1, 2, 3)]))
+    parts += [P("well", "puits de la place", x=-1, z=20, w=3), lamp(-2, -21), lamp(2, -21), lamp(-2, 18), lamp(2, 18)]
+    return parts
+
+
+def _dragon():
+    body, wings, dark, gold = set(), set(), set(), set()
+    for x in range(-7, 9):  # body: a rounded barrel lying along x
+        rr = 3.2 if -4 <= x <= 5 else 2.4
+        for y in range(-3, 4):
+            for z in range(-3, 4):
+                if y * y + z * z <= rr * rr:
+                    body.add((x, 9 + y, z))
+    for i, x in enumerate(range(9, 25)):  # tail, thinner and lower
+        r = max(0.6, 2.2 - i * 0.12)
+        cz = round(3 * math.sin(i / 3))
+        for y in range(-2, 3):
+            for z in range(-2, 3):
+                if y * y + z * z <= r * r:
+                    body.add((x, 9 - i // 3 + y, cz + z))
+    for i in range(9):  # neck rising to the head
+        x, y = -8 - i // 2, 10 + i
+        for dy in (0, 1):
+            for dz in (-1, 0, 1):
+                body.add((x, y + dy, dz))
+    for x in range(-17, -11):  # head and jaw
+        for y in range(18, 22):
+            for z in range(-2, 3):
+                if not (x < -15 and y == 21):
+                    body.add((x, y, z))
+    dark |= {(-14, 22, -2), (-14, 23, -2), (-14, 22, 2), (-14, 23, 2), (-13, 23, -2), (-13, 23, 2)}  # horns
+    gold |= {(-15, 20, -3), (-15, 20, 3)}  # eyes
+    for lx, lz in ((-5, -3), (-5, 3), (5, -3), (5, 3)):  # legs
+        for y in range(3, 9):
+            body.add((lx, y, lz))
+    for side in (-1, 1):  # wings: membranes rising towards their tips
+        for k in range(3, 18):
+            z = side * k
+            top = 10 + k // 2
+            for x in range(-4, 5 - k // 3):
+                if x >= -4 + k // 4:
+                    wings.add((x, top - (x + 4) // 3, z))
+            dark.add((-4 + k // 4, top + 1, z))
+    body -= dark
+    wings -= body
+    return body, wings, dark, gold
+
+
+def g_dragon_lair():
+    body, wings, dark, gold = _dragon()
+    mound = [(x, y, z) for y in range(0, 4) for x in range(-12, 14) for z in range(-8, 9)
+             if (x / (13 - y * 2.5)) ** 2 + (z / (9 - y * 1.8)) ** 2 <= 1]
+    hoard = [(x, 4, z) for x in range(-3, 4) for z in range(-2, 3) if (x + z) % 2 == 0]
+    return [B("rocher", "minecraft:blackstone", mound),
+            B("corps du dragon", "minecraft:red_nether_bricks", body),
+            B("ailes", "minecraft:crimson_planks", wings), B("cornes et griffes", "minecraft:obsidian", dark),
+            B("yeux", "minecraft:gold_block", gold), B("trésor", "minecraft:gold_block", hoard),
+            P("tower", "tour en ruine", x=-26, z=10, r=3, h=12, style="crenel"),
+            P("tower", "tour en ruine", x=24, z=-12, r=3, h=9, style="crenel"),
+            P("path", "sentier", x=-24, z=4, w=2, d=10), lamp(-24, 4)]
+
+
+def g_apiary():
+    hives = [(x, 1, z) for x in (-6, -3, 3, 6) for z in (4, 8)]
+    posts = [(x, 0, z) for x, _, z in hives]
+    return [*house("miellerie", 7, 5, 3, x=-3, z=-6),
+            B("poteaux", "fence", posts), B("ruches", "minecraft:beehive", hives),
+            P("field", "fleurs", x=-9, z=2, w=19, d=9, style="flowers"),
+            P("tree", "tilleul", x=10, z=-4, h=5, r=3), P("tree", "cerisier", x=-10, z=-4, h=5, r=3, style="cherry"),
+            lamp(4, -2), lamp(-4, 0)]
+
+
+def g_fountain_garden():
+    hedge = [(x, 0, z) for x in range(-12, 13) for z in (-12, 12)] + \
+            [(x, 0, z) for x in (-12, 12) for z in range(-11, 12)]
+    hedge = [q for q in hedge if abs(q[0]) > 1 and abs(q[2]) > 1]
+    benches = " ".join(f"{x},0,{z}:{f}" for x, z, f in ((-5, -2, "n"), (5, -2, "n"), (-5, 2, "s"), (5, 2, "s")))
+    return [P("path", "allée", x=-1, z=-12, w=3, d=25), P("path", "allée", x=-12, z=-1, w=25, d=3),
+            P("pool", "bassin", x=-3, z=-3, w=7, d=7),
+            B("vasque", "accent", [(0, y, 0) for y in range(0, 3)] + [(x, 3, z) for x in (-1, 0, 1) for z in (-1, 0, 1)]),
+            B("jet d'eau", "water", [(0, 4, 0)]),
+            B("haies", "minecraft:oak_leaves", hedge + [(x, 1, z) for x, _, z in hedge if (x + z) % 4 == 0]),
+            *[P("field", "massif", x=x, z=z, w=8, d=8, style="flowers") for x in (-11, 4) for z in (-11, 4)],
+            P("blocks", "bancs", role="chair", style=benches),
+            lamp(-2, -12), lamp(2, -12), lamp(-2, 12), lamp(2, 12)]
+
+
+def g_floating_island():
+    top = 24
+    grass, dirt, stone, ores = set(), set(), set(), set()
+    for k in range(0, 12):
+        r = 10 - k * 0.85
+        for x in range(-11, 12):
+            for z in range(-11, 12):
+                d = math.hypot(x, z * 1.15) + 0.6 * math.sin(x * 1.7 + z)
+                if d <= r:
+                    q = (x, top - k, z)
+                    (grass if k == 0 else dirt if k < 3 else ores if (x * 7 + z * 3 + k) % 17 == 0 else stone).add(q)
+    fall = [(9, y, 0) for y in range(1, top)]
+    stone -= {(9, y, 0) for y in range(top)}
+    return [B("dessus de l'île", "minecraft:grass_block", grass), B("terre", "minecraft:dirt", dirt),
+            B("roche", "minecraft:stone", stone), B("filons", "minecraft:iron_ore", ores),
+            *house("refuge", 7, 5, 3, x=-4, z=-3, y=top),
+            P("tree", "chêne", x=4, y=top + 1, z=-5, h=5, r=3),
+            B("cascade", "water", fall),
+            P("pool", "bassin de la cascade", x=6, z=-3, w=7, d=7),
+            B("ruine", "minecraft:mossy_cobblestone", [(x, y, z) for x, z in ((-6, 6), (-6, 10), (-2, 10)) for y in range(0, 3)]),
+            P("path", "sentier", x=-4, z=-2, w=1, d=12)]
+
+
+def g_serpent_skeleton():
+    spine, ribs, skull = set(), set(), set()
+    for i, x in enumerate(range(-30, 26)):
+        z = round(6 * math.sin(i / 6))
+        y = 1 + round(2 * math.sin(i / 4))
+        for dz in (0, 1):
+            spine.add((x, y, z + dz))
+        for dy in range(0, y):
+            if i % 9 == 0:
+                spine.add((x, dy, z))
+        if i % 3 == 0 and i < 48:  # ribs arching over the spine
+            ry = 5 - i // 16
+            for t in range(-ry, ry + 1):
+                h = y + round(math.sqrt(max(0, ry * ry - t * t)) * 0.9)
+                ribs.add((x, max(0, h - ry + 1), z + t + (1 if t > 0 else 0)))
+    for x in range(26, 33):  # skull
+        for y in range(0, 6):
+            for z in range(-3, 4):
+                if (x - 29) ** 2 / 12 + (y - 2) ** 2 / 7 + z * z / 9 <= 1:
+                    skull.add((x, y, z))
+    # keep only the rib blocks joined to the spine
+    keep, todo = set(spine), list(spine)
+    while todo:
+        x, y, z = todo.pop()
+        for n in ((x + a, y + b, z + c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)):
+            if n in ribs and n not in keep:
+                keep.add(n)
+                todo.append(n)
+    ribs &= keep
+    eyes = [(31, 3, -2), (31, 3, 2)]
+    skull -= set(eyes)
+    return [B("vertèbres", "minecraft:bone_block", spine), B("côtes", "minecraft:bone_block", ribs),
+            B("crâne", "minecraft:bone_block", skull), B("orbites", "air", eyes),
+            P("room", "tente des fouilles", role="white_wool", x=-14, z=10, w=7, d=5, h=3, style="open"),
+            P("roof", "toile", x=-14, y=4, z=10, w=7, d=5, style="tent"),
+            P("path", "passerelle", x=-20, z=-2, w=2, d=12), lamp(-12, 12), lamp(-8, 12)]
+
+
 def g_generic():
     return house("maison", 9, 7, 4) + [P("path", "chemin", x=0, z=4, w=1, d=4)]
 
@@ -1711,7 +2001,7 @@ def model_for(build, a, site) -> dict:
 
 
 def clean_model(m: dict) -> dict:
-    parts = [p for p in (normalize(q) for q in (m.get("parts") or [])[:80]) if p]
+    parts = [p for p in (normalize(q) for q in (m.get("parts") or [])[:MAX_PARTS]) if p]
     return {"parts": parts or g_generic(), "rot": int(m.get("rot") or 0) % 4,
             "anchor": m.get("anchor") if m.get("anchor") in ("ground", "water", "seabed", "water_or_ground") else "ground",
             "level": bool(m.get("level", True)), "piers": bool(m.get("piers")),
@@ -1729,8 +2019,19 @@ def _rot_form(f: int, rot: int) -> int:
     return (f & ~15) | mask
 
 
+def _block(key: str, palette: dict) -> dict | None:
+    """Palette entry of a role, or the same for a block given by its id."""
+    if key in palette:
+        return palette[key]
+    if RAW.match(key):
+        block = key.removeprefix("minecraft:")
+        name, color = palettes.block_info(block)
+        return {"id": key, "name": name, "color": color}
+    return None
+
+
 def _variants(key: str, palette: dict) -> dict:
-    b = palette.get(key)
+    b = _block(key, palette)
     return textures.variants(b["id"].removeprefix("minecraft:")) if b and key not in FIXED else {}
 
 
@@ -1836,13 +2137,12 @@ def _material_info(key: str, palette: dict) -> dict:
         bid, name, color, alpha, shape, _ = FIXED[key]
         return {"key": key, "id": bid, "name": name, "color": color, "alpha": alpha, "shape": shape,
                 "tex": textures.FIXED_TEX.get(key)}
-    b = palette.get(key) or {"id": "", "name": key, "color": "#999999"}
+    b = _block(key, palette) or {"id": "", "name": key, "color": "#999999"}
     block = b["id"].removeprefix("minecraft:")
-    glassy = "glass" in block or block == "ice"
+    shape, tex = textures.shape_of(block) if block else ("cube", None)
+    glassy = ("glass" in block and shape == "cube") or block == "ice"
     return {"key": key, "id": b["id"], "name": b["name"], "color": b["color"],
-            "alpha": 0.45 if glassy else 1.0,
-            "shape": "lantern" if block in ("lantern", "soul_lantern") else "cube",
-            "tex": textures.faces(block) if block else None}
+            "alpha": 0.45 if glassy else 1.0, "shape": shape, "tex": tex}
 
 
 def _render_payload(world_vox, forms, palette):
@@ -1875,10 +2175,13 @@ def materials_from_counts(counts: dict[str, int], palette_rows: list[dict], extr
             n = math.ceil(n / per)
             rid, stack, roles = bid or name, 64, []
         else:
-            b = palette.get(key)
+            b = _block(key, palette)
             if not b:
                 continue
-            bid, name, color, rid, stack, roles = b["id"], b["name"], b["color"], b["id"], 64, [b.get("role_label") or key]
+            bid, name, color, rid, stack, roles = b["id"], b["name"], b["color"], b["id"], 64, \
+                [b.get("role_label")] if b.get("role_label") else []
+            if bid.endswith("_door"):
+                n = math.ceil(n / 2)
             vid = textures.variants(bid.removeprefix("minecraft:")).get(form) if form else None
             if vid:
                 bid, rid, name = vid, vid, textures.variant_name(b["name"], form)
@@ -1922,7 +2225,8 @@ def part_schema() -> dict:
     props = {
         "kind": {"type": "string", "enum": list(KINDS)},
         "tag": {"type": "string", "description": "nom court en français : « tour », « cheminée »…"},
-        "role": {"type": "string", "enum": list(MATERIAL_KEYS)},
+        "role": {"type": "string", "description": "rôle de la palette, matériau fixe, « air », "
+                 "ou n'importe quel bloc du jeu par son identifiant (minecraft:polished_blackstone…)"},
         **{k: {"type": "integer"} for k in ("x", "y", "z", "w", "h", "d", "r")},
         "style": {"type": "string"},
     }
@@ -1937,9 +2241,17 @@ def parts_doc() -> str:
 la façade (porte) est côté +z. y = 0 est le premier bloc au-dessus du sol ; fondations et pilotis sont ajoutés
 automatiquement jusqu'au terrain. Pour les parties rectangulaires, x et z sont le coin nord-ouest ; pour les
 parties rondes (tower, mushroom, tree), x et z sont le centre. Champs inutiles : 0 ou "".
-Rôles (blocs de la palette) : {roles}. Matériaux fixes : {fixed}. « air » creuse.
-Escaliers et dalles sont posés automatiquement (pentes des toits, cônes, corniches, appuis de fenêtre,
-marches, auvents) : décrivez seulement les volumes.
+Matériau (champ role) : un rôle de la palette ({roles}), un matériau fixe ({fixed}), « air » pour creuser,
+ou N'IMPORTE QUEL bloc du jeu par son identifiant exact (minecraft:chiseled_stone_bricks, minecraft:oxidized_cut_copper,
+minecraft:cyan_stained_glass_pane, minecraft:spruce_fence, minecraft:red_carpet, minecraft:lantern, minecraft:torch…).
+Les rôles gardent le build cohérent avec la palette ; les identifiants servent aux touches de matière et aux détails.
+Escaliers et dalles sont posés automatiquement sur les volumes (pentes des toits, cônes, corniches, appuis de
+fenêtre, marches, auvents) ; pour en placer ailleurs, utilisez une partie blocks avec le bloc de base
+(minecraft:oak_planks, minecraft:stone_bricks…) et la forme (n/s/e/w, slab, top).
+Les pièces fermées sont meublées automatiquement (style empty pour l'éviter).
+Composez les volumes avec les types simples, puis donnez du caractère avec des parties blocks : statues,
+gargouilles, vitraux, piliers sculptés, frises, enseignes, jardins, mobilier sur mesure… Ce sont ces détails
+qui font un beau build.
 Types :
 {kinds}
-Restez dans un rayon de 40 blocs et sous y = 60 ; 6 à 30 parties suffisent."""
+Restez dans un rayon de 40 blocs et sous y = 60 ; 6 à 60 parties."""

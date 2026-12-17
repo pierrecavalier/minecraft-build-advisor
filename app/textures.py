@@ -75,6 +75,8 @@ def faces(block: str) -> dict:
     info = {"top": top, "side": side, "bottom": bottom}
     if block in TINT:
         info["tint"] = TINT[block]
+    elif top in TINT:  # only the top is a grey texture coloured by the biome (grass block)
+        info["tint"], info["tint_top"] = TINT[top], True
     if any(w in block for w in CUTOUT_WORDS):
         info["cutout"] = True
     if block in TRANSLUCENT:
@@ -126,6 +128,26 @@ _BOTH = {
 _SLAB_ONLY = {"cut_sandstone": "cut_sandstone", "cut_red_sandstone": "cut_red_sandstone"}
 
 
+# More blocks with stairs and slabs (any block id can be used by Claude's models).
+_BOTH.update({
+    "bricks": "brick", "nether_bricks": "nether_brick", "red_nether_bricks": "red_nether_brick",
+    "end_stone_bricks": "end_stone_brick", "quartz_block": "quartz", "smooth_quartz": "smooth_quartz",
+    "purpur_block": "purpur", "red_sandstone": "red_sandstone", "smooth_red_sandstone": "smooth_red_sandstone",
+    "granite": "granite", "polished_granite": "polished_granite", "diorite": "diorite",
+    "polished_diorite": "polished_diorite", "andesite": "andesite", "blackstone": "blackstone",
+    "polished_blackstone": "polished_blackstone", "polished_deepslate": "polished_deepslate",
+    "tuff": "tuff", "polished_tuff": "polished_tuff", "mossy_cobblestone": "mossy_cobblestone",
+    "cut_copper": "cut_copper", "exposed_cut_copper": "exposed_cut_copper", "oxidized_cut_copper": "oxidized_cut_copper",
+    "waxed_cut_copper": "waxed_cut_copper", "waxed_weathered_cut_copper": "waxed_weathered_cut_copper",
+    "waxed_oxidized_cut_copper": "waxed_oxidized_cut_copper", "crimson_planks": "crimson", "warped_planks": "warped",
+    "bamboo_mosaic": "bamboo_mosaic", "stone_bricks": "stone_brick",
+})
+_SLAB_ONLY.update({"smooth_stone": "smooth_stone", "petrified_oak": "petrified_oak"})
+# stairs / slab id -> the block they are made of
+_BASE = {f"{v}_{f}": k for k, v in _BOTH.items() for f in ("stairs", "slab")}
+_BASE.update({f"{v}_slab": k for k, v in _SLAB_ONLY.items()})
+
+
 def variants(block: str) -> dict[str, str]:
     """{"stair": id, "slab": id} for the variants that exist (empty for most other blocks)."""
     out = {}
@@ -135,6 +157,67 @@ def variants(block: str) -> dict[str, str]:
     elif block in _SLAB_ONLY:
         out["slab"] = f"minecraft:{_SLAB_ONLY[block]}_slab"
     return out
+
+
+_known: dict[str, bool] = {}
+
+
+def exists(name: str) -> bool:
+    """Is there a texture of this name in the player's copy of the game?"""
+    if name not in _known:
+        _known[name] = read(name) is not None
+    return _known[name]
+
+
+def _guess(block: str) -> dict:
+    """Faces of a block not in FACES, from the texture names the game uses (_top, _side, _front…)."""
+    if not sources() or exists(block) or block in FACES:
+        return faces(block)
+    side = next((block + s for s in ("_side", "_front", "_0") if exists(block + s)), block)
+    top = next((block + s for s in ("_top", "_end") if exists(block + s)), side)
+    bottom = block + "_bottom" if exists(block + "_bottom") else top
+    info = faces(block)
+    info.update(top=top, side=side, bottom=bottom)
+    return info
+
+
+PLANT_WORDS = ("_sapling", "torch", "flower", "tulip", "orchid", "lily_of", "rose_bush", "lilac", "peony",
+               "short_grass", "fern", "sweet_berry", "_mushroom", "wheat", "carrots", "potatoes", "beetroots",
+               "dead_bush", "sugar_cane", "bamboo", "poppy", "dandelion", "cornflower", "allium", "bluet",
+               "daisy", "wither_rose", "pitcher_plant", "torchflower")
+
+
+def shape_of(block: str) -> tuple[str, dict]:
+    """How the 3D view draws a block given by its id (Claude's models): shape and textures."""
+    if block in _BASE:  # stairs or slab named directly: drawn as their block
+        return "cube", _guess(_BASE[block])
+    if block.endswith("_fence") or block.endswith("_wall"):
+        base = block.rsplit("_", 1)[0]
+        base = base + "_planks" if base in WOODS or base in ("crimson", "warped", "bamboo") else base
+        base = base.replace("_brick", "_bricks") if base.endswith("_brick") else base
+        return "post", _guess(base)
+    if block.endswith("_pane") or block == "iron_bars":
+        glass = block.removesuffix("_pane")
+        return "pane", {**faces(glass), "cutout": True}
+    if block.endswith("_door"):
+        return "door", {"top": block + "_top", "side": block + "_bottom", "bottom": block + "_bottom", "cutout": True}
+    if block == "ladder":
+        return "ladder", {**faces("ladder"), "cutout": True}
+    if block.endswith("_carpet"):
+        return "flat", faces(block.removesuffix("_carpet") + "_wool")
+    if block.endswith("rail"):
+        return "flat", {**faces(block), "cutout": True}
+    if block in ("lantern", "soul_lantern"):
+        return "lantern", faces(block)
+    if block.endswith("_wall_torch"):
+        block = block.replace("_wall_torch", "_torch").replace("wall_torch", "torch")
+    if any(w in block for w in PLANT_WORDS) and not block.endswith(("_block", "_planks", "_stem", "_log")):
+        tex = block.removeprefix("potted_")
+        tex = {"sweet_berry_bush": "sweet_berry_bush_stage3", "wheat": "wheat_stage7", "carrots": "carrots_stage3",
+               "potatoes": "potatoes_stage3", "beetroots": "beetroots_stage3", "rose_bush": "rose_bush_top",
+               "lilac": "lilac_top", "peony": "peony_top", "bamboo": "bamboo_stalk"}.get(tex, tex)
+        return "plant", {"top": tex, "side": tex, "bottom": None, "cutout": True}
+    return "cube", _guess(block)
 
 
 def variant_name(block_name: str, form: str) -> str:

@@ -42,6 +42,7 @@ async function init() {
     showError("Impossible de joindre le serveur.");
   }
 
+  setupEffort();
   $("#form").addEventListener("submit", (e) => { e.preventDefault(); run(); });
   $("#idea-form").addEventListener("submit", (e) => { e.preventDefault(); askIdea(); });
   $("#surprise").addEventListener("click", surpriseMe);
@@ -277,12 +278,12 @@ async function askIdea() {
   if (!$("#seed").value.trim()) { showError("Entrez d'abord une seed."); $("#seed").focus(); return; }
   if (!(await ensureAnalysis())) return;
   const btn = $("#ask");
-  setBusy(btn, state.claude?.available ? "Claude réfléchit…" : "Recherche…");
+  setBusy(btn, state.claude?.available ? thinkingLabel() : "Recherche…");
   showError("");
   try {
     const res = await fetch("/api/idea", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...ideaParams(), prompt }),
+      body: JSON.stringify({ ...ideaParams(), prompt, effort: effort() }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Erreur inconnue.");
@@ -370,7 +371,25 @@ function buildBody(s, comment) {
   return {
     seed: i.seed, x: i.x, z: i.z, version: i.version, model: s.model, palette: s.palette, materials: s.materials,
     name: s.name, pitch: s.pitch, theme: s.theme.id, theme_label: s.theme.label, comment: comment || "",
+    effort: effort(),
   };
+}
+
+// How long Claude may think (requests and comments), kept between visits.
+function effort() { return $("#effort").value; }
+function thinkingLabel() {
+  return { low: "Claude réfléchit…", medium: "Claude réfléchit…", high: "Claude réfléchit longuement…",
+           max: "Claude réfléchit à fond (plusieurs minutes)…" }[effort()];
+}
+function setupEffort() {
+  const sel = $("#effort");
+  const saved = localStorage.getItem("effort");
+  if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
+  sel.addEventListener("change", () => localStorage.setItem("effort", sel.value));
+  if (!state.claude?.available) {
+    sel.disabled = true;
+    sel.closest("label").title = "Claude n'est pas configuré sur ce serveur : les demandes sont lues par mots-clés, sans réflexion.";
+  }
 }
 
 // Show the current card's build in 3D, fetching its voxels the first time.
@@ -410,7 +429,7 @@ async function commentBuild(text) {
   const btn = $("#build-apply");
   state.busy = true;
   btn.disabled = true;
-  btn.textContent = state.claude?.available ? "Claude modifie…" : "…";
+  btn.textContent = state.claude?.available ? (effort() === "max" ? "Claude modifie (long)…" : "Claude modifie…") : "…";
   $("#build-comment").value = comment;
   try {
     const res = await fetch("/api/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildBody(s, comment)) });

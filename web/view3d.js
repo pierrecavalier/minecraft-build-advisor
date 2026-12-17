@@ -764,7 +764,9 @@ const View3D = (() => {
     const sk = FACE6.map(([, , , sh], f) => {
       const name = only || (!t ? null : f === ends[0] ? t.top : f === ends[1] ? t.bottom : t.side);
       const k = glow ? 1.08 : sh;
-      return { layer: T && name ? BlockTex.layer(name, fallback) : -1, col: base.map((c) => c * k) };
+      const tinted = !t?.tint_top || f === ends[0]; // grass block: only its top takes the biome colour
+      const fb = tinted ? fallback : m.color;
+      return { layer: T && name ? BlockTex.layer(name, fb) : -1, col: (tinted || !T ? base : ONE).map((c) => c * k) };
     });
     sk.axis = axis;
     return sk;
@@ -895,7 +897,7 @@ const View3D = (() => {
           }
           case "flat": emitBox(out, sk(), [0, 0, 0, 1, 1 / 16, 1], x, y, z, hidden); break;
           case "plant": {
-            emitBox(out, sk("y", m.tex?.bottom), [0, 0, 0, 1, 1 / 16, 1], x, y, z, hidden);
+            if (m.tex?.bottom) emitBox(out, sk("y", m.tex.bottom), [0, 0, 0, 1, 1 / 16, 1], x, y, z, hidden);
             const names = m.tex?.plants || [m.tex?.side];
             const name = names[Math.abs(vx * 7 + vz * 13) % names.length];
             const layer = T && name ? BlockTex.layer(name, m.color) : -1;

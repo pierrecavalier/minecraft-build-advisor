@@ -156,3 +156,34 @@ def block_names(theme_id: str) -> dict[str, str]:
     names = {role: BLOCKS[theme[role]][0].lower() for role in ROLES}
     names["light"] = LIGHT_PLURAL.get(theme["light"], names["light"])
     return names
+
+
+# Rough colour of a block from the words of its id, for blocks outside BLOCKS (swatches, and the
+# 3D view when the game's textures are missing).
+COLOR_WORDS = [
+    ("white", "#e9ecec"), ("light_gray", "#9d9d97"), ("gray", "#474f52"), ("black", "#1d1d21"),
+    ("brown", "#835432"), ("red", "#a12722"), ("orange", "#f07613"), ("yellow", "#f8c527"),
+    ("lime", "#70b919"), ("green", "#546d1b"), ("cyan", "#158991"), ("light_blue", "#3aafd9"),
+    ("blue", "#35399d"), ("purple", "#792aac"), ("magenta", "#bd44b3"), ("pink", "#ed8dac"),
+    ("oxidized", "#4fab90"), ("weathered", "#6c9f6e"), ("exposed", "#a1775e"), ("copper", "#c06a4a"),
+    ("gold", "#f6d03d"), ("iron", "#d8d8d8"), ("diamond", "#62e3dc"), ("emerald", "#2ad063"),
+    ("lapis", "#1f43a2"), ("redstone", "#aa1c0b"), ("amethyst", "#8a61c3"), ("quartz", "#ece6df"),
+    ("purpur", "#a97ea9"), ("prismarine", "#5fa294"), ("end_stone", "#dbdea1"), ("obsidian", "#1b1426"),
+    ("blackstone", "#2b2328"), ("deepslate", "#4d4d50"), ("tuff", "#6c6d66"), ("calcite", "#dfe0dc"),
+    ("nether", "#2c1519"), ("crimson", "#6a344b"), ("warped", "#2b6963"), ("mud", "#8a6a4e"),
+    ("sandstone", "#d8cb9b"), ("sand", "#dbd3a0"), ("terracotta", "#985e43"), ("brick", "#966253"),
+    ("granite", "#9a6a59"), ("diorite", "#bdbcbd"), ("andesite", "#888889"), ("cobble", "#7f7f7f"),
+    ("stone", "#7d7d7d"), ("dark_oak", "#432b14"), ("spruce", "#725436"), ("birch", "#c0af79"),
+    ("jungle", "#a07350"), ("acacia", "#a85a32"), ("mangrove", "#763631"), ("cherry", "#e2b3ad"),
+    ("pale_oak", "#e5dad8"), ("bamboo", "#c4b04f"), ("oak", "#a2824e"), ("glass", "#c0dce4"),
+    ("ice", "#91b7fd"), ("snow", "#f5fbfb"), ("leaves", "#4c8a2a"), ("moss", "#596e2d"),
+    ("glow", "#f6c26a"), ("lantern", "#f6c26a"), ("torch", "#f6c26a"), ("hay", "#b5970c"),
+]
+
+
+def block_info(block: str) -> tuple[str, str]:
+    """(name, colour) of any block: the French name when known, else a readable id."""
+    if block in BLOCKS:
+        return BLOCKS[block]
+    color = next((c for w, c in COLOR_WORDS if w in block), "#9a9a9a")
+    return block.replace("_", " ").capitalize(), color

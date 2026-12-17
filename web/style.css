@@ -70,6 +70,7 @@ input:focus, select:focus { outline: 2px solid var(--grass); outline-offset: 1px
 .idea { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
 .idea input { font-family: inherit; }
 .field.idea-field { flex: 1 1 320px; }
+.field.effort { width: 190px; }
 .btn-alt { background: var(--gold); color: #2a1f05; }
 .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); box-shadow: none; }
 .btn-ghost:hover { border-color: var(--gold); filter: none; }

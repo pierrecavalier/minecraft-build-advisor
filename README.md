@@ -26,7 +26,9 @@ python3 -m app.server      # then open http://127.0.0.1:8000
 
 Without anything installed, requests are read by **keywords** and matched to the catalog. With the
 `anthropic` SDK, the server sends the request and the analysed terrain to Claude (`claude-opus-5-5`).
-Claude answers with a custom build and rewrites the 3D model from your comments.
+Claude answers with a custom build, outside the catalog, and rewrites the 3D model from your comments.
+It can use any block of the game (`minecraft:<id>`) and place blocks one by one (statues,
+ornaments, stained glass…), on top of the simple parts (room, roof, tower…).
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install anthropic
@@ -40,7 +42,8 @@ ant auth login   # Anthropic CLI (not Apache Ant), or set ANTHROPIC_API_KEY
 
 ## Features
 
-- **52 builds**, from a hut to whole ensembles: fortified town, palace, cathedral, harbour town…
+- **61 builds**, from a hut to whole ensembles: fortified town, palace, cathedral, harbour town,
+  dragon's lair, floating island, market street, copper clock tower…
   A **Taille** (size) selector limits the suggestions to small, medium or large builds.
 - **Placement that fits the site**:
   - the build faces the water, the slope or your spot;

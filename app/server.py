@@ -117,7 +117,7 @@ def api_idea(q: dict) -> dict:
     if len(prompt) > PROMPT_MAX:
         raise BadRequest(f"La demande est trop longue ({PROMPT_MAX} caractères au plus).")
     _, a = _location(q)
-    result = from_prompt(a, prompt)
+    result = from_prompt(a, prompt, (q.get("effort") or [""])[0])
     if result["suggestion"] is None:
         raise BadRequest(result["notice"] or "Aucune idée ne peut être placée à cet endroit.")
     return result
@@ -174,7 +174,7 @@ def api_build(body: dict) -> dict:
                    "style": _text(body.get("theme_label"), 40), "theme": _text(body.get("theme"), 20),
                    "palette": {p["role"]: p["name"] for p in palette},
                    "terrain": {"biome": a.biome_label, "relief": a.relief_label, "eau": a.water["label"]}}
-        res = edit_model(model, comment, context)
+        res = edit_model(model, comment, context, str(body.get("effort") or ""))
         model = clean_model(res["model"])
         result["edit"] = {k: res[k] for k in ("changes", "unknown", "source", "notice")}
         result["edit"]["before"] = before

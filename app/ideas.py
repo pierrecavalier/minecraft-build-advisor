@@ -20,7 +20,7 @@ from . import claude, world
 from .analysis import Analysis, Site
 from .builds import CATALOG
 from .materials import ITEMS
-from .models import front_rotation, materials_from_counts, normalize, part_schema, parts_doc, realize
+from .models import MAX_PARTS, front_rotation, materials_from_counts, normalize, part_schema, parts_doc, realize
 from .palettes import ROLES, THEMES
 from .suggest import card, default_theme, rank, ranked_by_size, site_dict
 
@@ -104,6 +104,15 @@ KEYWORDS: dict[str, list[str]] = {
     "forge": ["forge", "forgeron", "enclume", "atelier"],
     "bandstand": ["kiosque", "gazebo", "pergola", "belvedere"],
     "shepherd_hut": ["berger", "bergerie", "mouton", "laine", "brebis"],
+    "tavern": ["auberge", "auberge", "auberge medievale", "taverne", "taverne", "auberge a colombages", "colombages", "encorbellement", "relais"],
+    "library": ["bibliotheque", "grande bibliotheque", "livres", "salle de lecture", "archives"],
+    "clock_tower": ["horloge", "horloge", "tour avec une horloge", "tour de l'horloge", "beffroi", "cuivre", "clocher a horloge"],
+    "market_street": ["rue marchande", "boutiques", "magasins", "rue commercante", "marche", "echoppes"],
+    "dragon_lair": ["dragon", "repaire du dragon", "statue de dragon", "tresor", "wyverne"],
+    "apiary": ["ruche", "rucher", "abeilles", "miel", "apiculteur"],
+    "fountain_garden": ["fontaine", "jardin a la francaise", "jardin a la fontaine", "parc", "jardin"],
+    "floating_island": ["ile flottante", "ile volante", "ile dans le ciel", "ile celeste", "flottante"],
+    "serpent_skeleton": ["squelette", "serpent", "fossile", "ossements", "os geant"],
 }
 
 STYLE_KEYWORDS: dict[str, list[str]] = {
@@ -200,8 +209,12 @@ Si la demande colle mal au terrain, adapte-la intelligemment et dis pourquoi dan
 - Les matériaux sont une estimation réaliste des quantités pour la taille annoncée : blocs de construction (group "construction") puis objets utiles (group "objets" : portes, vitres, lits, coffres…).
 - Les étapes (4 à 6) sont concrètes, ordonnées, et citent les blocs de la palette.
 - Choisis l'emplacement parmi ceux proposés dans le terrain.
-- Décris aussi le build en parties simples (champ parts) : c'est l'aperçu 3D, et les blocs de construction
-  seront comptés dessus ; donne quand même la liste des objets utiles (group "objets")."""
+- Décris aussi le build en parties (champ parts) : c'est l'aperçu 3D, et les blocs de construction
+  seront comptés dessus ; donne quand même la liste des objets utiles (group "objets").
+- Sois ambitieux et précis : tu peux utiliser n'importe quel bloc du jeu et poser des blocs un par un
+  (parties blocks) pour les formes libres et les détails. Un build réussi a des volumes variés, de la
+  profondeur sur les façades (piliers, encadrements, retraits), plusieurs matières qui se répondent et
+  des détails soignés ; ne te limite pas à des boîtes coiffées d'un toit."""
 
 
 claude_status = claude.status
@@ -261,11 +274,11 @@ def _schema(site_keys: list[str]) -> dict:
 IdeaError = claude.ClaudeError
 
 
-def _ask_claude(a: Analysis, prompt: str, sites: dict[str, Site]) -> dict:
+def _ask_claude(a: Analysis, prompt: str, sites: dict[str, Site], effort: str) -> dict:
     user = ("Terrain :\n```json\n" + json.dumps(_context(a, sites), ensure_ascii=False, indent=1)
             + f"\n```\n\nDemande du joueur :\n<demande>{prompt}</demande>")
     return claude.ask_json(SYSTEM + "\n\nModèle 3D (champ parts), utilisé pour l'aperçu et pour compter les blocs :\n"
-                           + parts_doc(), user, _schema(list(sites)))
+                           + parts_doc(), user, _schema(list(sites)), effort=effort)
 
 
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -310,7 +323,7 @@ def _claude_card(a: Analysis, data: dict, sites: dict[str, Site], prompt: str) -
         objets.append({"id": bid, "name": m["name"], "color": _color(m["color"]),
                        "count": int(m["count"]), "stack": _stack(bid), "group": "objets", "roles": [], "hint": ""})
     site_key = data.get("site") if data.get("site") in sites else "here"
-    parts = [p for p in (normalize(q) for q in (data.get("parts") or [])[:80]) if p]
+    parts = [p for p in (normalize(q) for q in (data.get("parts") or [])[:MAX_PARTS]) if p]
     from .models import g_generic
     model = {"parts": parts or g_generic(),
              "rot": front_rotation(a, "", site_key in ("shore", "riverbank"), site.x, site.z),
@@ -345,19 +358,20 @@ _cache: OrderedDict = OrderedDict()
 _cache_lock = threading.Lock()
 
 
-def from_prompt(a: Analysis, prompt: str) -> dict:
+def from_prompt(a: Analysis, prompt: str, effort: str = claude.DEFAULT_EFFORT) -> dict:
     """{"suggestion": card | None, "source": "claude" | "catalogue", "notice": str | None}"""
     prompt = prompt.strip()[:PROMPT_MAX]
     status = claude_status()
     if status["available"]:
-        key = (a.seed, a.version, a.x, a.z, " ".join(prompt.lower().split()))
+        effort = claude.effort_level(effort)
+        key = (a.seed, a.version, a.x, a.z, effort, " ".join(prompt.lower().split()))
         with _cache_lock:
             if key in _cache:
                 _cache.move_to_end(key)
                 return _cache[key]
         sites = _sites(a)
         try:
-            data = _ask_claude(a, prompt, sites)
+            data = _ask_claude(a, prompt, sites, effort)
             result = {"suggestion": _claude_card(a, data, sites, prompt), "source": "claude", "notice": None}
             with _cache_lock:
                 _cache[key] = result

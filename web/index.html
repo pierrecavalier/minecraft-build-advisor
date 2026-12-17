@@ -51,6 +51,15 @@
           <input id="prompt" name="prompt" type="text" maxlength="500"
                  placeholder="ex. une tour de mage au bord de l'eau, style gothique">
         </label>
+        <label class="field effort" title="Plus Claude réfléchit, plus le build est soigné, mais plus la réponse est longue (et coûteuse). Vaut aussi pour les commentaires sur l'aperçu 3D.">
+          <span>Réflexion de Claude</span>
+          <select id="effort">
+            <option value="low">Rapide (~30 s)</option>
+            <option value="medium" selected>Normale (~1 min)</option>
+            <option value="high">Poussée (~3 min)</option>
+            <option value="max">Maximale (5 min et +)</option>
+          </select>
+        </label>
         <button id="ask" type="submit" class="btn btn-alt">Demander</button>
         <button id="surprise" type="button" class="btn btn-ghost" title="Une idée au hasard parmi celles qui conviennent au terrain">🎲 Surprends-moi</button>
       </form>

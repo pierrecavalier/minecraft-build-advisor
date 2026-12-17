@@ -11,9 +11,8 @@ import re
 
 from . import claude
 from .ideas import _norm
-from .models import P, _rotate, normalize, part_bounds, part_schema, parts_doc, part_top
+from .models import MAX_PARTS, P, _rotate, normalize, part_bounds, part_schema, parts_doc, part_top
 
-MAX_PARTS = 80
 SOLID = {"room", "tower", "pyramid", "mushroom", "box", "deck", "field", "pool", "ship", "well", "roof", "stairs"}
 SIDE_WORDS = [  # local frame: the viewer faces the door (front = +z), so their left is -x
     ("gauche", (-1, 0), "à gauche"), ("droite", (1, 0), "à droite"),
@@ -485,7 +484,7 @@ Si la demande est impossible ou sans rapport avec la construction, renvoie le mo
 """ + parts_doc()
 
 
-def claude_edit(model: dict, comment: str, context: dict) -> tuple[dict, list[str], str]:
+def claude_edit(model: dict, comment: str, context: dict, effort: str = claude.DEFAULT_EFFORT) -> tuple[dict, list[str], str]:
     schema = {
         "type": "object",
         "properties": {
@@ -499,19 +498,19 @@ def claude_edit(model: dict, comment: str, context: dict) -> tuple[dict, list[st
     user = ("Build :\n```json\n" + json.dumps(context, ensure_ascii=False, indent=1) + "\n```\n\n"
             "Modèle actuel :\n```json\n" + json.dumps(model["parts"], ensure_ascii=False) + "\n```\n\n"
             f"Commentaire du joueur :\n<commentaire>{comment}</commentaire>")
-    data = claude.ask_json(SYSTEM, user, schema, effort="medium")
+    data = claude.ask_json(SYSTEM, user, schema, effort=effort)
     parts = [p for p in (normalize(q) for q in data["parts"][:MAX_PARTS]) if p]
     if not parts:
         raise claude.ClaudeError("Claude a renvoyé un modèle vide")
     return {**model, "parts": parts}, [str(c) for c in data["changes"]][:8], str(data["reply"])
 
 
-def edit(model: dict, comment: str, context: dict) -> dict:
+def edit(model: dict, comment: str, context: dict, effort: str = claude.DEFAULT_EFFORT) -> dict:
     """{"model", "changes", "unknown", "source", "notice"}"""
     comment = " ".join(comment.split())[:400]
     if claude.status()["available"]:
         try:
-            new, changes, reply = claude_edit(model, comment, context)
+            new, changes, reply = claude_edit(model, comment, context, effort)
             return {"model": new, "changes": changes, "unknown": [], "source": "claude", "notice": reply or None}
         except (claude.ClaudeError, KeyError, TypeError, ValueError) as e:
             reason = str(e) if isinstance(e, claude.ClaudeError) else "réponse de Claude illisible"
