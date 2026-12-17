@@ -1284,7 +1284,8 @@ def g_elven_city():
     for x, z, h, r in trees:
         parts += [P("tree", "arbre-cité", x=x, z=z, h=h, r=r, style="big+built"),
                   P("deck", "plateforme", x=x - 5, y=10, z=z - 5, w=12, d=12, style="noposts"),
-                  P("tower", "logis", x=x - 3, y=10, z=z + 3, r=2, h=4, style="dome"),
+                  # lodge on the north side: its door (south) opens onto the open platform, not the railing
+                  P("tower", "logis", x=x - 3, y=10, z=z - 2, r=2, h=4, style="dome"),
                   P("lights", "lanternes", x=x - 5, y=11, z=z - 5, w=12, d=12)]
     # Walkways joining the three platforms (west-east, then south to the third one).
     parts += [P("deck", "passerelle", x=-6, y=10, z=-10, w=13, d=3, style="noposts"),
