@@ -709,11 +709,17 @@ const View3D = (() => {
     labelsBox.replaceChildren();
     markers = [];
     const out = [];
+    // No beam may cross the preview: a marker on or right next to the build keeps only its label.
+    const onBuild = (wx, wz) => {
+      if (!build) return false;
+      const { origin: o, bounds: b } = build.render;
+      return wx >= o.x + b.x0 - 12 && wx <= o.x + b.x1 + 12 && wz >= o.z + b.z0 - 12 && wz <= o.z + b.z1 + 12;
+    };
     const add = (wx, wz, height, w, color, text, cls, beam = true) => {
       const lx = wx - grid.x0, lz = wz - grid.z0;
       if (lx < 0 || lz < 0 || lx >= grid.n * grid.cell || lz >= grid.n * grid.cell) return;
       const g = groundAt(lx, lz);
-      if (beam) box(out, lx, lz, g, g + height, w, hexRgb(color));
+      if (beam && !onBuild(wx, wz)) box(out, lx, lz, g, g + height, w, hexRgb(color));
       const el = document.createElement("div");
       el.className = "v3d-label " + (cls || "");
       el.textContent = text;
@@ -733,14 +739,7 @@ const View3D = (() => {
       add(s.site.x, s.site.z, b.origin.y + b.bounds.y1 + 6 - groundAt(s.site.x - grid.x0, s.site.z - grid.z0),
         2, "#f2c14e", `◆ ${s.name}`, "site", false);
     } else if (s) add(s.site.x, s.site.z, 60, 2, "#f2c14e", `◆ ${s.name}`, "site");
-    // No beam through the preview when the player's point is on or right next to the build.
-    let near = false;
-    if (build) {
-      const { origin: o, bounds: b } = build.render;
-      near = data.input.x >= o.x + b.x0 - 12 && data.input.x <= o.x + b.x1 + 12
-        && data.input.z >= o.z + b.z0 - 12 && data.input.z <= o.z + b.z1 + 12;
-    }
-    add(data.input.x, data.input.z, 45, 1.6, "#ffffff", "Vous êtes ici", "you", !near);
+    add(data.input.x, data.input.z, 45, 1.6, "#ffffff", "Vous êtes ici", "you");
     free(meshes.beacons);
     meshes.beacons = upload(out);
   }

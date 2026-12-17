@@ -70,7 +70,7 @@ KEYWORDS: dict[str, list[str]] = {
     "mine_entrance": ["mine", "mineur", "minerai", "galerie", "filon"],
     "safari_lodge": ["safari", "savane", "hutte", "afrique", "africain", "lodge"],
     "maya_temple": ["maya", "azteque", "inca", "temple de la jungle", "pyramide a degre"],
-    "elven_city": ["elfe", "elfique", "feeri", "enchant", "fantasy"],
+    "elven_city": ["elfe", "elfique", "cite elfique", "ville elfique", "elfique", "feeri", "enchant", "fantasy"],
     "haunted_manor": ["maison hante", "hante", "fantome", "halloween", "horreur", "vampire", "manoir", "gothique"],
     "wizard_tower": ["mage", "sorci", "magicien", "magie", "alchimi", "tour"],
     "underwater_base": ["sous marin", "sous l eau", "aquatique", "atlantide", "dome"],
