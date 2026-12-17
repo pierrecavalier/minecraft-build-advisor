@@ -1,0 +1,6 @@
+vendor/
+native/libadvisor.so
+__pycache__/
+.venv/
+.cache/
+textures/

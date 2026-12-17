@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build Advisor — que construire ici ?</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <div>
+          <h1>Build Advisor</h1>
+          <p class="tagline">Donnez une seed et des coordonnées : on lit le terrain et on vous propose quoi construire.</p>
+        </div>
+      </div>
+
+      <form id="form" class="form" autocomplete="off">
+        <label class="field seed">
+          <span>Seed</span>
+          <input id="seed" name="seed" type="text" placeholder="ex. -4172144997902289642" required maxlength="128">
+        </label>
+        <label class="field coord">
+          <span>X</span>
+          <input id="x" name="x" type="number" step="1" value="0" required>
+        </label>
+        <label class="field coord">
+          <span>Z</span>
+          <input id="z" name="z" type="number" step="1" value="0" required>
+        </label>
+        <label class="field version">
+          <span>Version Java</span>
+          <select id="version" name="version"></select>
+        </label>
+        <div class="field size">
+          <span>Taille</span>
+          <div class="seg size-seg" id="size-seg" role="group" aria-label="Taille des builds proposés">
+            <button type="button" data-size="" class="on">Toutes</button>
+            <button type="button" data-size="petit" title="Une cabane, une chapelle… en une ou deux heures">Petits</button>
+            <button type="button" data-size="moyen" title="Un moulin, une ferme, une tour…">Moyens</button>
+            <button type="button" data-size="grand" title="Châteaux, villes, palais, cathédrales…">Grands</button>
+          </div>
+        </div>
+        <button id="go" type="submit" class="btn">Proposer un build</button>
+      </form>
+      <form id="idea-form" class="idea" autocomplete="off">
+        <label class="field idea-field">
+          <span>Une envie précise ?</span>
+          <input id="prompt" name="prompt" type="text" maxlength="500"
+                 placeholder="ex. une tour de mage au bord de l'eau, style gothique">
+        </label>
+        <button id="ask" type="submit" class="btn btn-alt">Demander</button>
+        <button id="surprise" type="button" class="btn btn-ghost" title="Une idée au hasard parmi celles qui conviennent au terrain">🎲 Surprends-moi</button>
+      </form>
+      <p class="hint">Pas d'idée ? <button type="button" id="example" class="link">Essayer un exemple</button> · Astuce : cliquez sur la carte pour tester un autre endroit.
+        <span id="idea-source" class="idea-source"></span></p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="error" class="error" hidden></div>
+
+    <section id="empty" class="empty">
+      <div class="empty-grid" aria-hidden="true">
+        <span style="--c:#6cbf43"></span><span style="--c:#8a6a4f"></span><span style="--c:#7f7f7f"></span>
+        <span style="--c:#d8cb9b"></span><span style="--c:#3f76e4"></span><span style="--c:#e9a6c8"></span>
+      </div>
+      <h2>Comment ça marche</h2>
+      <ol>
+        <li>Entrez la <strong>seed</strong> de votre monde (<code>/seed</code> en jeu) et les <strong>coordonnées X et Z</strong> de l'endroit visé (F3).</li>
+        <li>On recalcule le terrain : biome, altitude, relief, eau, structures proches (villages, portails, épaves…).</li>
+        <li>On vous propose un build adapté, avec un emplacement précis, une palette de blocs et les étapes.</li>
+      </ol>
+    </section>
+
+    <section id="results" hidden>
+      <div class="card v3d-card">
+        <div class="map-head">
+          <h3>Vue 3D du terrain <span id="v3d-tex" class="v3d-tex"></span></h3>
+          <div class="v3d-tools">
+            <button type="button" id="v3d-reset" class="copy">Recentrer la caméra</button>
+            <button type="button" id="v3d-full" class="copy" title="Plein écran : Ctrl ne déclenche plus les raccourcis du navigateur. Échap (maintenu) pour sortir.">⛶ Plein écran</button>
+          </div>
+        </div>
+        <div id="v3d" class="v3d" tabindex="0"
+             aria-label="Vue 3D du terrain. ZQSD ou flèches pour se déplacer, Espace pour monter, Ctrl pour descendre, clic droit et glisser pour tourner.">
+          <canvas></canvas>
+          <div class="v3d-labels"></div>
+          <div class="v3d-help">
+            <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> se déplacer</span>
+            <span><kbd>Espace</kbd> monter · <kbd>Ctrl</kbd> descendre</span>
+            <span><kbd>clic droit</kbd> + glisser : tourner</span>
+            <span><kbd>molette</kbd> vitesse</span>
+          </div>
+          <div class="v3d-hint">Cliquez dans la vue pour piloter la caméra</div>
+          <div class="v3d-hud"></div>
+        </div>
+
+        <div class="build-panel" id="build-panel">
+          <div class="build-head">
+            <div>
+              <h4>Aperçu de la construction</h4>
+              <span id="build-sum" class="muted"></span>
+            </div>
+            <div class="v3d-tools">
+              <button type="button" id="build-focus" class="copy">👁 Voir la construction</button>
+              <button type="button" id="build-cut" class="copy" title="Enlève le toit et les étages du dessus pour voir les pièces et le mobilier">🏠 Voir l'intérieur</button>
+              <button type="button" id="build-undo" class="copy" disabled>↶ Annuler</button>
+              <button type="button" id="build-reset" class="copy" disabled>Revenir à l'original</button>
+            </div>
+          </div>
+          <ol id="build-log" class="build-log"></ol>
+          <form id="build-form" class="build-form" autocomplete="off">
+            <input id="build-comment" type="text" maxlength="400"
+                   placeholder="Que voulez-vous ajouter ou changer ? ex. « ajoute une tour à gauche et un jardin derrière »">
+            <button id="build-apply" type="submit" class="btn btn-alt">Appliquer</button>
+          </form>
+          <div id="build-chips" class="chips"></div>
+          <p id="build-source" class="build-source muted"></p>
+        </div>
+      </div>
+
+      <div class="layout">
+        <article id="main-card" class="card main-card"></article>
+
+        <aside class="side">
+          <div class="card map-card">
+            <div class="map-head">
+              <h3>Carte des environs</h3>
+              <div class="seg" role="group" aria-label="Mode de la carte">
+                <button type="button" data-mode="biomes" class="on">Biomes</button>
+                <button type="button" data-mode="relief">Relief</button>
+              </div>
+            </div>
+            <div class="map-box">
+              <canvas id="map" width="388" height="388" aria-label="Carte des biomes autour du point"></canvas>
+              <div id="tooltip" class="tooltip" hidden></div>
+            </div>
+            <div class="map-foot">
+              <span class="key"><i class="k-you"></i>Votre point</span>
+              <span class="key"><i class="k-site"></i>Emplacement conseillé</span>
+              <span class="key muted">Nord en haut · 388 × 388 blocs</span>
+            </div>
+            <div id="legend" class="legend"></div>
+          </div>
+
+          <div class="card terrain-card">
+            <h3>Le terrain</h3>
+            <dl id="terrain" class="terrain"></dl>
+            <h4>Structures proches</h4>
+            <ul id="structures" class="structures"></ul>
+          </div>
+        </aside>
+      </div>
+
+      <h3 class="section-title">Autres idées pour cet endroit</h3>
+      <div id="alternatives" class="alternatives"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    Biomes et structures calculés avec <a href="https://github.com/Cubitect/cubiomes" target="_blank" rel="noopener">cubiomes</a>
+    pour Minecraft Java 1.18 et plus. Depuis la 1.18, une même seed donne les mêmes biomes en Bedrock, mais les structures peuvent différer.
+    Les altitudes sont approximatives (quelques blocs d'écart).
+  </footer>
+
+  <script src="/blocktex.js"></script>
+  <script src="/view3d.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
